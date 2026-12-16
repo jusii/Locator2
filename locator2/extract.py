@@ -292,6 +292,16 @@ def component_entry(c, box, dx, dy, approx):
     return e
 
 
+def pin_entry(pad, n, shape):
+    """One pin for the viewer: [number, x, y, w, h, side, net], in screen axes. side: t, b or '' (through-hole);
+    net 0: the pad sits on no copper. An eighth item holds the file's net name where the copper disagrees.
+    shape: the pad as it is on the board; netlists often give only a nominal size, used when there is none."""
+    x0, y0, x1, y1 = (shape or Polygon(pad["outline"])).bounds if shape or len(pad["outline"]) > 2 \
+        else (pad["x"] - pad["r"], pad["y"] - pad["r"], pad["x"] + pad["r"], pad["y"] + pad["r"])
+    return [pad["pin"], round((x0 + x1) / 2, 3), round(-(y0 + y1) / 2, 3), round(x1 - x0, 3), round(y1 - y0, 3),
+            "" if pad["tht"] else "b" if pad["layer"] == "bottom" else "t", n]
+
+
 MASK_PATTERNS = [
     (r"(?:solder)?mask[_-]?top|f[_.]mask|\.gts$|top[_-]?(?:solder)?mask|\.stc$|\.smt$", "top"),        # .smt/.smb: PADS
     (r"(?:solder)?mask[_-]?bot|b[_.]mask|\.gbs$|bottom[_-]?(?:solder)?mask|\.sts$|\.smb$", "bottom"),
@@ -613,16 +623,26 @@ def main(src, out, silk_out=None, pads_only=False):
             pad["y"] += dy
             pad["outline"] = [(x + dx, y + dy) for x, y in pad["outline"]]
         lay_pads = lay["pads"]
-        votes, members = {}, {}
+        votes, members, pins = {}, {}, {}       # pins: component key -> [(pin entry, the file's net name)]
+        # the pads themselves: flashed, or drawn and seen through the solder mask
+        pad_trees = {li: [(STRtree(g), g) for g in (flashes[li], bare[li]) if g] for li in bare}
+
+        def pad_at(li, pt):
+            return next((g[int(i)] for tree, g in pad_trees.get(li, ()) for i in tree.query(pt)
+                         if g[int(i)].intersects(pt)), None)
+
         for pad in lay["pads"]:
             li = layer_index.get(pad["layer"])
-            if li is None or trees[li] is None:
-                continue
-            pt = Point(pad["x"], pad["y"])
-            hit = next((int(i) for i in trees[li].query(pt) if per_layer[li][int(i)].intersects(pt)), None)
+            hit = None
+            if li is not None and trees[li] is not None:
+                pt = Point(pad["x"], pad["y"])
+                hit = next((int(i) for i in trees[li].query(pt) if per_layer[li][int(i)].intersects(pt)), None)
+            n = net_of(offset[li] + hit) if hit is not None else 0
+            if pad.get("pin") and pad["comp"] in lay["components"]:
+                pins.setdefault(pad["comp"], []).append(
+                    (pin_entry(pad, n, pad_at(li, Point(pad["x"], pad["y"]))), pad["label"]))
             if hit is None:
                 continue
-            n = net_of(offset[li] + hit)
             if pad["label"]:
                 votes.setdefault(n, collections.Counter())[pad["label"]] += 1
             comp = lay["components"].get(pad["comp"])
@@ -634,7 +654,7 @@ def main(src, out, silk_out=None, pads_only=False):
             if len(ranked) > 1:
                 alts[n] = ranked[1:]
         parts = {n: sorted(v, key=natural_key) for n, v in members.items()}
-        for c in lay["components"].values():
+        for key, c in lay["components"].items():
             if not c["name"]:
                 continue
             box, approx = c["box"], 0
@@ -642,7 +662,11 @@ def main(src, out, silk_out=None, pads_only=False):
                 if c["pos"] is None:
                     continue
                 box, approx = (c["pos"][0] - 1, c["pos"][1] - 1, c["pos"][0] + 1, c["pos"][1] + 1), 1
-            components.append(component_entry(c, box, dx, dy, approx))
+            entry = component_entry(c, box, dx, dy, approx)
+            if key in pins:
+                entry["pins"] = [p + [label] if label and label != names.get(p[6]) else p
+                                 for p, label in sorted(pins[key], key=lambda e: natural_key(e[0][0]))]
+            components.append(entry)
         break
 
     # Without a usable layout file, a pick-and-place list still locates the parts (as markers).

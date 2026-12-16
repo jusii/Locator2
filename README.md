@@ -20,6 +20,11 @@ else does this pin go?", but it works for any board you have Gerbers for.
   colour of its own, with the parts that sit on more than one of them. The colours are
   chosen so they never match the copper under them.
 - Zoom in far enough and the net name is written in every pad.
+- See pin numbers: on the pads, in the bubble under the mouse, for every part on a
+  net, and as a pin list with nets for each part. They come from KiCad files and
+  IPC-D-356 netlists; Sprint Layout files have none. Boards added before this need
+  a **Reprocess** in the admin site. Where the netlist gives a pin another net name
+  than the copper it sits on, the pin list says so.
 - Find components by name (`U107`, `D191`), or browse them by kind. The count
   shows how many sit on the side you are looking at.
 - Flip the board to see the bottom, switch layers and silkscreen on and off,
@@ -287,6 +292,12 @@ python3 -m venv .venv
 .venv/bin/python -m locator2.cli set-password       # data goes to ./var
 .venv/bin/uvicorn locator2.admin:app --port 8081 &
 .venv/bin/uvicorn locator2.public:app --port 8080
+```
+
+Run the tests with:
+
+```sh
+.venv/bin/python -m unittest discover -s tests
 ```
 
 The extractor can also be run alone on a folder of Gerbers:

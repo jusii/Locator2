@@ -459,6 +459,7 @@ def read(path):
             tht = ptype == "thru_hole"
             b = up.bounds
             pads.append({"x": pos[0], "y": -pos[1], "tht": tht, "label": net_label(pad), "comp": fi,
+                         "pin": pad[1].strip() if len(pad) > 1 and isinstance(pad[1], str) else "",
                          "layer": "top" if tht else layer_name(copper[on[0]]),
                          "outline": list(polygons(up)[0].exterior.coords) if polygons(up) else [],
                          "r": max(b[2] - b[0], b[3] - b[1]) / 2})

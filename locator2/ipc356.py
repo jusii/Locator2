@@ -105,7 +105,7 @@ def build(records, scale):
             ext = (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
             b = c["box"]
             c["box"] = ext if b is None else (min(b[0], ext[0]), min(b[1], ext[1]), max(b[2], ext[2]), max(b[3], ext[3]))
-        pads.append({"x": x, "y": y, "layer": layer, "tht": tht, "label": r["net"], "comp": comp,
+        pads.append({"x": x, "y": y, "layer": layer, "tht": tht, "label": r["net"], "comp": comp, "pin": r["pin"],
                      "outline": [(x - w / 2, y - h / 2), (x + w / 2, y - h / 2), (x + w / 2, y + h / 2), (x - w / 2, y + h / 2)],
                      "r": max(w, h) / 2})
     for c in components.values():
@@ -133,7 +133,8 @@ def features(data):
 
     data is a board's published geometry (screen axes: y down). Each entry: x, y, w, h (pad size),
     drill (0 for a surface pad), net (0 = none), part ('' = none: a via or loose pad),
-    side ('t'/'b' for surface pads, None for holes), mech (a hole with no copper at all).
+    side ('t'/'b' for surface pads, None for holes), mech (a hole with no copper at all),
+    pin (its pin number, '' where the board's files gave none).
     """
     comps = []
     for c in data.get("components") or []:
@@ -148,6 +149,20 @@ def features(data):
         hits = [comps[int(i)] for i in ctree.query(shapely.Point(x, y))]
         hits = [c for c in hits if side is None or c[5] == side]
         return min(hits, key=lambda c: (c[2] - c[0]) * (c[3] - c[1]))[4] if hits else ""
+
+    pins = {}                                           # known pins by 1 mm cell
+    for c in data.get("components") or []:
+        for p in c.get("pins") or []:
+            pins.setdefault((round(p[1]), round(p[2])), []).append((p[1], p[2], p[5], c["n"], p[0]))
+
+    def owner(x, y, side=None):
+        """(part, pin) at a pad: from the known pins, or else the part whose box holds it."""
+        for gx in (-1, 0, 1):
+            for gy in (-1, 0, 1):
+                for px, py, pside, part, pin in pins.get((round(x) + gx, round(y) + gy), ()):
+                    if abs(px - x) < 0.05 and abs(py - y) < 0.05 and pside == (side or ""):
+                        return part, pin
+        return part_at(x, y, side), ""
 
     outer = {l["name"]: l["pads"] for l in data["layers"] if l["name"] in ("top", "bottom")}
     on_hole = {name: set() for name in outer}
@@ -164,14 +179,16 @@ def features(data):
                 on_hole[name].add(i)
                 pad = pad or (w, h)
         w, h = pad or (d, d)
-        out.append({"x": hx, "y": hy, "w": w, "h": h, "drill": d, "net": n, "part": part_at(hx, hy),
+        part, pin = owner(hx, hy)
+        out.append({"x": hx, "y": hy, "w": w, "h": h, "drill": d, "net": n, "part": part, "pin": pin,
                     "side": None, "mech": not n and pad is None})
     for name, pl in outer.items():
         side = "t" if name == "top" else "b"
         for i, (px, py, w, h, n) in enumerate(pl):
             if i not in on_hole[name]:
+                part, pin = owner(px, py, side)
                 out.append({"x": px, "y": py, "w": w, "h": h, "drill": 0, "net": n,
-                            "part": part_at(px, py, side), "side": side, "mech": False})
+                            "part": part, "pin": pin, "side": side, "mech": False})
     return out
 
 
@@ -220,10 +237,11 @@ def write(data, title, copper_layers=0):
 
     rows = []
 
-    def record(kind, n, ref, drill, plated, access, x, y, w, h):
+    def record(kind, n, ref, pin, drill, plated, access, x, y, w, h):
         net = canon.get(n, "N/C") if n else "N/C"
-        # no pin numbers are known: column 27 and the pin stay blank and 'M' marks the record, as for vias
-        line = f"{kind}{net:<14.14}   {ref[:6]:<6.6}{'':<5}M"
+        # without a pin number (or with one too long for the field) column 27 and the pin stay blank
+        # and 'M' marks the record, as for vias
+        line = f"{kind}{net:<14.14}   {ref[:6]:<6.6}" + (f"-{pin:<4} " if 0 < len(pin) <= 4 else f"{'':<5}M")
         line += f"D{min(9999, round(drill / INCH)):04d}{'P' if plated else 'U'}" if drill else "      "
         # S: the sides the tester cannot reach; a top pad cannot be probed from below, and the other way round
         mask = 0 if kind != "327" else 2 if access == 1 else 1
@@ -233,16 +251,16 @@ def write(data, title, copper_layers=0):
     for f in features(data):
         if f["drill"]:
             if f["mech"]:
-                record("367", 0, "", f["drill"], False, 0, f["x"], f["y"], f["w"], f["h"])   # a mounting or tooling hole
+                record("367", 0, "", "", f["drill"], False, 0, f["x"], f["y"], f["w"], f["h"])   # a mounting or tooling hole
             else:
-                record("317", f["net"], f["part"] or "VIA", f["drill"], True, 0, f["x"], f["y"], f["w"], f["h"])
+                record("317", f["net"], f["part"] or "VIA", f["pin"], f["drill"], True, 0, f["x"], f["y"], f["w"], f["h"])
         else:
-            record("327", f["net"], f["part"], 0, True, 1 if f["side"] == "t" else bottom_access,
+            record("327", f["net"], f["part"], f["pin"], 0, True, 1 if f["side"] == "t" else bottom_access,
                    f["x"], f["y"], f["w"], f["h"])
 
     rows.sort(key=lambda r: r[0])
     head = ["C  IPC-D-356A netlist written by Locator2",
-            "C  Pin numbers are not known: pads carry their part only.",
+            "C  Where a pin number is not known, the pad carries its part only.",
             f"P  JOB   {_canon(title)[:60]}", "P  CODE  00", "P  UNITS CUST 0", "P  VER   IPC-D-356A",
             "P  IMAGE PRIMARY", *alias_lines]
     return "\n".join([f"{l:<80.80}" for l in head] + [r for _, r in rows] + ["999"]) + "\n"

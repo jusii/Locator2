@@ -65,6 +65,16 @@
   #schbtn, #info button.schem { display: block; width: 100%; margin-top: 6px; background: #1c3150; border-color: #2f4f7a; color: #cfe0ff; }
   #schbtn:hover, #info button.schem:hover { background: #24406a; }
   #info button.schem { margin-top: 8px; }
+  #info .parts .pin { font-style: normal; color: #ffe14d; }
+  #pinlist { margin-top: 10px; font-size: 13px; color: #aab2ba; }
+  #pinlist b { color: #7fe9ff; }
+  #pinlist .dim { color: #6c757d; font-size: 12px; }
+  #pinlist .x { float: right; padding: 0 6px; }
+  #pinlist .pins { margin-top: 6px; font-size: 12px; max-height: 26vh; overflow: auto; }
+  #pinlist .pins div { display: flex; gap: 8px; padding: 1px 4px; border-left: 3px solid transparent; border-radius: 3px; cursor: pointer; }
+  #pinlist .pins div:hover { background: #17404a; color: #9ff0ff; }
+  #pinlist .pins .lit { color: #fff; font-weight: 600; }
+  #pinlist .pins i { flex: 0 0 2.6em; text-align: right; font-style: normal; color: #7fe9ff; font-variant-numeric: tabular-nums; }
   #info .pinline { margin-top: 6px; }
   form.pick .row { display: flex; flex: 1 1 100%; align-items: center; gap: 6px; }
   form.pick .row input, form.pick .row select { flex: 0 0 auto; }
@@ -183,6 +193,7 @@
   <input id="csearch" list="complistdl" placeholder="Find component, e.g. D191…" autocomplete="off" hidden>
   <datalist id="complistdl"></datalist>
   <button id="schbtn" hidden></button>
+  <div id="pinlist" hidden></div>
   <div id="info">Click a pad, hole or trace.</div>
   <details id="compbox" hidden>
     <summary>Components <span class="n" id="compcount"></span></summary>
@@ -448,6 +459,10 @@ function draw() {
     }
     ctx.globalAlpha = 1;
   }
+  if (pinPart && !compSel && pinPart.s === sideKey) {       // the part whose pins are listed, while its nets are lit
+    const [x0, y0, x1, y1] = pinPart.b;
+    ctx.strokeStyle = theme.comp; ctx.lineWidth = 1.5 / view.s; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
   ctx.strokeStyle = theme.outline; ctx.lineWidth = 1.2 / view.s;
   ctx.stroke(outlinePath);
   if (namesOn || pinsOn && board.hasPins) drawPadNames(order);
@@ -529,6 +544,37 @@ function padPins(L) {
   }
   return L.pins;
 }
+// The net of every pin, from the pad it sits on: part -> a list that goes with its pins, 0 where there is no copper.
+function pinNets() {
+  if (board.pinNets) return board.pinNets;
+  const grids = layers.filter(L => L.name === 'top' || L.name === 'bottom').map(L => {
+    const cells = new Map();
+    for (const p of L.pads)
+      for (let i = Math.floor(p[0] - p[2] / 2); i <= p[0] + p[2] / 2; i++)
+        for (let j = Math.floor(p[1] - p[3] / 2); j <= p[1] + p[3] / 2; j++) {
+          const k = i + ',' + j;
+          if (cells.has(k)) cells.get(k).push(p); else cells.set(k, [p]);
+        }
+    return { side: L.name === 'bottom' ? 'b' : 't', cells };
+  });
+  const netAt = (x, y, side) => {           // the smallest pad there, on the part's own side first (the other: through-hole)
+    for (const g of [...grids].sort((a, b) => (b.side === side) - (a.side === side))) {
+      let best = null;
+      for (const p of g.cells.get(Math.floor(x) + ',' + Math.floor(y)) || [])
+        if (Math.abs(x - p[0]) <= p[2] / 2 && Math.abs(y - p[1]) <= p[3] / 2 && (!best || p[2] * p[3] < best[2] * best[3])) best = p;
+      if (best) return best[4];
+    }
+    const h = board.holes.find(h => h[3] && Math.hypot(h[0] - x, h[1] - y) <= h[2] / 2);
+    return h ? h[3] : 0;
+  };
+  return (board.pinNets = new Map(board.components.filter(c => c.pins).map(c => [c, c.pins.map(p => netAt(p[0], p[1], c.s))])));
+}
+function pinsOfNets(ids) {          // part name -> its pin numbers on these nets
+  const on = new Map();
+  for (const [c, nets] of pinNets())
+    nets.forEach((n, i) => { if (ids.includes(n)) on.has(c.n) ? on.get(c.n).push(c.pins[i][2]) : on.set(c.n, [c.pins[i][2]]); });
+  return on;
+}
 function pinAt(x, y) {          // the part and pin of the pad under a board point: [part, pin] or null
   for (const L of view.flip ? [...layers].reverse() : layers) {          // the side looked at first
     if (!L.on || !L.pads.length) continue;
@@ -565,7 +611,11 @@ function netGroup(ids, label) {
   return g;
 }
 const groupName = g => g.ids.length === 1 ? board.names[g.ids[0]] || `net #${g.ids[0]}` : g.label || `${g.ids.length} nets`;
-const partChips = list => list.map(c => `<span title="${esc(board.compValue[c] || '')}">${esc(c)}</span>`).join(' ');
+const partChips = (list, pins) => list.map(c => {
+  const p = pins && pins.get(c), all = p ? `pin${p.length > 1 ? 's' : ''} ${p.join(', ')}` : '';
+  return `<span title="${esc([board.compValue[c], all].filter(Boolean).join(' · '))}">${esc(c)}` +
+    (p ? `<i class="pin">.${esc(p.slice(0, 3).join(','))}${p.length > 3 ? '…' : ''}</i>` : '') + '</span>';
+}).join(' ');
 // Highlight only these nets (one group), or nothing. label: the name searched for; with no ids, a message.
 function selectNets(ids, label) {
   ids = ids.filter(n => n > 0);
@@ -590,6 +640,7 @@ function showSel(note, keepSearch) {
   const taken = new Set(selGroups.map(g => g.ci).filter(c => c !== undefined));
   for (const g of selGroups) if (g.ci === undefined) { let c = 0; while (taken.has(c)) c++; g.ci = c; taken.add(c); }
   for (const g of selGroups) g.color = hiPal[g.ci % hiPal.length] || theme.hi;   // a net keeps its colour while others come and go
+  markPins();
   if (!keepSearch) {
     const g = selGroups.length === 1 && selGroups[0];
     document.getElementById('search').value = !g ? '' : g.ids.length === 1 ? board.names[g.ids[0]] || '' : g.label || '';
@@ -615,7 +666,7 @@ function showSel(note, keepSearch) {
                             : `<br>${g.nh} holes · ${g.per.join(', ')}`;
     const parts = [...new Set(ids.flatMap(n => board.parts[n] || []))];
     if (parts.length)
-      html += `<div class="parts">${partChips(parts.slice(0, 60))}${parts.length > 60 ? ` <span class="dim">+${parts.length - 60} more</span>` : ''}</div>`;
+      html += `<div class="parts">${partChips(parts.slice(0, 60), pinsOfNets(ids))}${parts.length > 60 ? ` <span class="dim">+${parts.length - 60} more</span>` : ''}</div>`;
   } else {
     html = selGroups.map((g, i) => `<div class="hrow"><i class="hsw" style="background:${g.color}"></i>` +
       `<span class="hname">${esc(groupName(g))}</span><span class="dim">${g.ids.length > 1 ? g.ids.length + ' nets' : board.names[g.ids[0]] ? '#' + g.ids[0] : ''}</span>` +
@@ -702,7 +753,7 @@ function netEditor(n) {
   const done = j => {
     if (j.name) board.names[n] = j.name; else delete board.names[n];
     if (j.renamed) board.renamed[n] = j.renamed; else delete board.renamed[n];
-    refreshNetList(); selectNets([n]);
+    refreshNetList(); showPins(pinPart); selectNets([n]);
   };
   const hint = mark ? `Renamed by hand, was ${mark.was ? '“' + esc(mark.was) + '”' : 'unnamed'}.` : 'Name this net. Leave empty for no name.';
   info.appendChild(editForm([['name', 'Net name', board.names[n]]], hint,
@@ -752,9 +803,10 @@ function padUnder(x, y) {       // the pad under a board point, the side looked 
   return null;
 }
 function refreshPins() {        // pins changed: work out the pads' numbers again
-  board.pinGrid = null;
+  board.pinGrid = board.pinNets = null;
   for (const L of layers) delete L.pins;
   board.hasPins = board.components.some(c => c.pins && c.pins.length >= 4);
+  showPins(board.components.includes(pinPart) ? pinPart : null);
   dirty = true;
 }
 function afterPartsChanged() {
@@ -976,8 +1028,36 @@ function renderSchemBtn() {      // the part picked is in the schematic PDF: a b
   btn.title = `Open the schematics at ${c.n}, in a window of its own` + (n > 1 ? ` (drawn in ${n} places)` : '');
   btn.onclick = () => openSchematic(c.n, names.filter(k => k !== c.n));
 }
+// The pins of one part with their nets; a click lights the net up.
+let pinPart = null;             // the part whose pins are listed; stays while its nets are looked at
+const pinList = document.getElementById('pinlist');
+function showPins(c) {
+  const at = c && c === pinPart && !pinList.hidden ? pinList.querySelector('.pins').scrollTop : 0;
+  pinPart = c && c.pins ? c : null;
+  pinList.hidden = !pinPart; dirty = true;
+  if (!pinPart) { pinList.innerHTML = ''; return; }
+  const nets = pinNets().get(c);
+  pinList.innerHTML = `<button class="x" title="Close the pin list">×</button>` +
+    `<b>${esc(c.n)}</b> <span class="dim">${c.pins.length} pins · click for its net, Ctrl+click adds</span>` +
+    `<div class="pins">${c.pins.map((p, i) => `<div data-net="${nets[i]}"><i>${esc(p[2])}</i>` +
+    `<span>${esc(board.names[nets[i]] || (nets[i] ? `net #${nets[i]}` : 'no copper'))}</span></div>`).join('')}</div>`;
+  pinList.querySelector('.pins').scrollTop = at;
+  markPins();
+}
+function markPins() {           // the listed pins whose net is lit, in that net's colour
+  for (const row of pinList.querySelectorAll('[data-net]')) {
+    const g = selGroups.find(g => g.ids.includes(+row.dataset.net));
+    row.classList.toggle('lit', !!g); row.style.borderLeftColor = g ? g.color : '';
+  }
+}
+pinList.addEventListener('click', e => {
+  if (e.target.closest('button.x')) return showPins(null);
+  const row = e.target.closest('[data-net]'), n = row && +row.dataset.net;
+  if (n) multiOn || e.ctrlKey || e.metaKey ? toggleNets([n]) : selectNet(n);      // as on the board
+});
 function renderCompInfo() {
   renderSchemBtn();
+  if (compSel) showPins(compSel.one);
   const el = document.getElementById('cinfo');
   if (!compSel) { el.innerHTML = ''; return; }
   const side = view.flip ? 'b' : 't';
@@ -1219,7 +1299,7 @@ function setClickMode(m) {
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); tip.hidden = true; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 window.addEventListener('resize', resize);
-window.addEventListener('keydown', e => { if (e.key === 'Escape') { selectNets([]); openCat = null; selectComps(null); } });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') { selectNets([]); openCat = null; selectComps(null); showPins(null); } });
 document.getElementById('fit').onclick = fit;
 document.getElementById('flip').onclick = () => {
   const [cx, cy] = toBoard(cv.clientWidth / 2, cv.clientHeight / 2);

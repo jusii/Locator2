@@ -24,6 +24,9 @@ else does this pin go?", but it works for any board you have Gerbers for.
   colour of its own, with the parts that sit on more than one of them. The colours are
   chosen so they never match the copper under them.
 - Zoom in far enough and the net name is written in every pad.
+- Find a part by name to list its pins with their nets, where the board's files
+  give pin numbers. Click a pin in the list to light its net up; Multiclick and
+  Ctrl+click work there too.
 - Find components by name (`U107`, `D191`), or browse them by kind. The count
   shows how many sit on the side you are looking at.
 - Flip the board to see the bottom, switch layers and silkscreen on and off,

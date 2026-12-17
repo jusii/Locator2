@@ -33,6 +33,7 @@ else does this pin go?", but it works for any board you have Gerbers for.
   pick a colour theme. Links can point straight at a net or a part
   (`?board=a3000#net=12`, several nets `#net=12;40`, `#comp=U107`,
   `#name=_RESET`).
+- Ask by web address, for AI assistants and scripts: see below.
 
 **In the admin site**
 
@@ -296,11 +297,45 @@ python3 -m venv .venv
 .venv/bin/uvicorn locator2.public:app --port 8080
 ```
 
+Run the tests with:
+
+```sh
+.venv/bin/python -m unittest discover -s tests
+```
+
 The extractor can also be run alone on a folder of Gerbers:
 
 ```sh
 .venv/bin/python -m locator2.extract path/to/gerbers out.json.gz
 ```
+
+## For AI assistants and scripts
+
+The public site answers questions about its boards as JSON. Give an assistant the
+site's address and `/llms.txt`, which tells it how to ask:
+
+| Address (after `/api/boards/<board>/`) | Answer |
+|---|---|
+| `about` | what data the board has |
+| `search?q=sterm` | nets and parts by part of a name |
+| `nets/_STERM` | every pin on a net and where it sits |
+| `pins/U300.4` | a pin's net, its place, the pins beside it, where else the net goes |
+| `parts/U300` | a part with all its pins |
+| `shared?a=U150&b=U300` | the nets two parts have in common |
+| `path?from=U300.4&to=U150.73` | the copper between two pins, as layers and vias |
+| `doubts` | the pins the board's files disagree about |
+| `netlist.json` | the whole board |
+
+Places are in words ("bottom row, 5th of 21 from the right"), as the site first
+shows the board; `turn=90`, `180` or `270` gives them for a board turned clockwise.
+Every answer links to the viewer. Where a board's netlist file and its copper
+disagree, the answer says so under `doubts`.
+
+The answers never hold more than the viewer shows: a protected board has no paths,
+and a secret board needs its key. Boards added before this need a **Reprocess**.
+
+Links into the viewer can also point at a pin (`#pin=U300.4`) and turn the board
+(`?turn=90`).
 
 ## How it works
 

@@ -73,6 +73,7 @@
   #pinlist .pins { margin-top: 6px; font-size: 12px; max-height: 26vh; overflow: auto; }
   #pinlist .pins div { display: flex; gap: 8px; padding: 1px 4px; border-left: 3px solid transparent; border-radius: 3px; cursor: pointer; }
   #pinlist .pins div:hover { background: #17404a; color: #9ff0ff; }
+  #pinlist .pins .warn { color: #e0934d; }
   #pinlist .pins .lit { color: #fff; font-weight: 600; }
   #pinlist .pins i { flex: 0 0 2.6em; text-align: right; font-style: normal; color: #7fe9ff; font-variant-numeric: tabular-nums; }
   #info .pinline { margin-top: 6px; }
@@ -1037,10 +1038,13 @@ function showPins(c) {
   pinList.hidden = !pinPart; dirty = true;
   if (!pinPart) { pinList.innerHTML = ''; return; }
   const nets = pinNets().get(c);
+  const said = p => ((c.netlist || []).find(e => Math.abs(e[0] - p[0]) < 0.01 && Math.abs(e[1] - p[1]) < 0.01) || [])[2];
   pinList.innerHTML = `<button class="x" title="Close the pin list">×</button>` +
     `<b>${esc(c.n)}</b> <span class="dim">${c.pins.length} pins · click for its net, Ctrl+click adds</span>` +
     `<div class="pins">${c.pins.map((p, i) => `<div data-net="${nets[i]}"><i>${esc(p[2])}</i>` +
-    `<span>${esc(board.names[nets[i]] || (nets[i] ? `net #${nets[i]}` : 'no copper'))}</span></div>`).join('')}</div>`;
+    `<span>${esc(board.names[nets[i]] || (nets[i] ? `net #${nets[i]}` : 'no copper'))}` +
+    (said(p) ? ` <span class="warn" title="The board's netlist file and its copper disagree here: check with a meter">netlist: ${esc(said(p))}</span>` : '') +
+    '</span></div>').join('')}</div>`;
   pinList.querySelector('.pins').scrollTop = at;
   markPins();
 }
@@ -1600,7 +1604,8 @@ async function load() {
     document.getElementById('multirow').hidden = !!board.images;      // picture boards have no nets
     multi.onchange = () => { multiOn = multi.checked; };
   }
-  view.rot = store.get('rot.' + slug, 0);
+  const turn = +q.get('turn');           // ?turn=90 in a link: turned clockwise, for this visit only
+  view.rot = q.has('turn') && [0, 90, 180, 270].includes(turn) ? turn : store.get('rot.' + slug, 0);
   resize(); fit();
   if (q.get('side') === 'bottom') document.getElementById('flip').click();    // ?side=bottom in a link
   info.textContent = idleText();
@@ -1614,6 +1619,17 @@ async function load() {
   }
   const cm = /comp=([^&]+)/.exec(location.hash);
   if (cm && board.components.length) { document.getElementById('csearch').value = decodeURIComponent(cm[1]); searchComp(decodeURIComponent(cm[1])); }
+  const pm = /pin=([^&]+)/.exec(location.hash);        // #pin=U300.4: the pin, its net and the part's pin list
+  if (pm) {
+    const [, ref, no] = /^(.*)\.([^.]+)$/.exec(decodeURIComponent(pm[1])) || [];
+    const c = board.components.find(c => c.n === ref), i = c ? (c.pins || []).findIndex(p => p[2] === no) : -1;
+    if (i >= 0) {
+      selectOne(c); selectNets([pinNets().get(c)[i]]);
+      view.s = Math.max(view.s, 25); centerOn(c.pins[i][0], c.pins[i][1]);
+      const row = pinList.querySelectorAll('[data-net]')[i];
+      if (row) pinList.querySelector('.pins').scrollTop = row.offsetTop - row.parentNode.offsetTop - 60;
+    } else if (c) selectOne(c);
+  }
   const nm = /name=([^&]+)/.exec(location.hash); if (nm) searchName(decodeURIComponent(nm[1]));
   const at = /at=([\d.]+),([\d.]+)/.exec(location.hash);      // #at=x,y in board mm
   if (at) selectNet(pick(...toScreen(+at[1], +at[2])));

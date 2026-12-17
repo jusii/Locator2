@@ -656,13 +656,17 @@ def main(src, out, silk_out=None, pads_only=False):
                 drawn = drawn_pads([p for p in lay_pads if p["comp"] and not p["tht"] and p["layer"] == name],
                                    flashes[li], bare[li])
                 out_layers[li]["pads"] += pad_list(drawn, nets_at[li])
-        votes, members = {}, {}
+        votes, members, said = {}, {}, []       # said: (pad, its net), where the file says something about the net
         for pad in lay["pads"]:
             li = layer_index.get(pad["layer"])
             if li is None or trees[li] is None:
                 continue
             pt = Point(pad["x"], pad["y"])
             hit = next((int(i) for i in trees[li].query(pt) if per_layer[li][int(i)].intersects(pt)), None)
+            if pad["label"] or pad.get("nc"):
+                at = offset[li] + hit if hit is not None else next(     # a pad's middle may be drilled away
+                    (gi for (x, y, d), gi in zip(holes, hole_island) if gi is not None and math.hypot(x - pt.x, y - pt.y) <= d / 2), None)
+                said.append((pad, net_of(at) if at is not None else 0))
             if hit is None:
                 continue
             n = net_of(offset[li] + hit)
@@ -683,6 +687,16 @@ def main(src, out, silk_out=None, pads_only=False):
         for pad in lay["pads"]:
             if pad.get("pin") and pad["comp"] in lay["components"]:
                 pins.setdefault(pad["comp"], {})[pad["pin"]] = [round(pad["x"], 3), round(-pad["y"], 3), pad["pin"]]
+        # For the lookups: pads the file gives no number for, as [x, y], and pads it puts on another net than
+        # the copper does, as [x, y, net name]. "N/C" (not connected) only says something against copper that
+        # has a name: these files also use it for nets they have no name for.
+        bare_pads, netlist = {}, {}
+        for pad in lay["pads"]:
+            if not pad.get("pin"):
+                bare_pads.setdefault(pad["comp"], []).append([round(pad["x"], 3), round(-pad["y"], 3)])
+        for pad, n in said:
+            if (pad["label"] or "N/C") != names.get(n) and (pad["label"] or n in names):
+                netlist.setdefault(pad["comp"], []).append([round(pad["x"], 3), round(-pad["y"], 3), pad["label"] or "N/C"])
         for key, c in lay["components"].items():
             if not c["name"]:
                 continue
@@ -694,6 +708,7 @@ def main(src, out, silk_out=None, pads_only=False):
             components.append(component_entry(c, box, dx, dy, approx))
             if pins.get(key):
                 components[-1]["pins"] = sorted(pins[key].values(), key=lambda p: natural_key(p[2]))
+            components[-1].update({k: v[key] for k, v in (("pads", bare_pads), ("netlist", netlist)) if v.get(key)})
         break
 
     # Without a usable layout file, a pick-and-place list still locates the parts (as markers).

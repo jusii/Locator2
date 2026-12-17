@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import store
+from . import api, store
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 
@@ -161,5 +161,7 @@ def schematic_index(slug: str, key: str = ""):
         raise HTTPException(404, "this board has no schematic PDF")
     return FileResponse(path, media_type="application/json")
 
+
+app.include_router(api.router(board))
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

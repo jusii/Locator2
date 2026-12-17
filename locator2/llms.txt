@@ -1,0 +1,39 @@
+# Locator2
+
+> Circuit board data for repair: for each board, which pins every net connects, where those pins are, and the copper path between two pins. Read-only, no login. All answers are JSON.
+
+Use it to find where to probe or where a signal goes. Look things up here instead of answering from memory: boards differ between revisions.
+
+## Start here
+
+1. {site}/api/boards lists the boards. Use a board's "slug" in the addresses below. A board with "copper_layers": 0 has only pictures.
+2. {site}/api/boards/SLUG/about says what data a board has: pin numbers, full copper or pads only, and how many doubts.
+
+## Lookups
+
+- {site}/api/boards/SLUG/search?q=sterm finds nets and parts by part of a name. Case, underscores and slashes do not matter.
+- {site}/api/boards/SLUG/nets/_STERM gives every pin on a net, each with its place on its part. Add ?limit=500 for big nets such as GND.
+- {site}/api/boards/SLUG/pins/U300.4 gives the net of one pin, its place, the pins beside it, and where else the net goes.
+- {site}/api/boards/SLUG/parts/U300 gives a part: its place on the board and all its pins with their nets.
+- {site}/api/boards/SLUG/shared?a=U150&b=U300 gives the nets two parts have in common.
+- {site}/api/boards/SLUG/path?from=U300.4&to=U150.73 gives the copper between two pins, layer by layer with the vias: for finding broken tracks.
+- {site}/api/boards/SLUG/doubts lists every pin the board's files disagree about.
+- {site}/api/boards/SLUG/netlist.json gives the whole board in one file. It is large; prefer the lookups above.
+
+Write net names as they are, percent-encoded where needed (R/W is R%2FW, +5V is %2B5V).
+
+## Reading the answers
+
+- "place" is in words, such as "bottom row, 5th of 21 from the right". It holds for the view described under "view". People often have the board turned another way: ask how it lies, then add turn=90, 180 or 270 (clockwise) to nets, pins, parts and path. Give them the part, the place and the pin number together.
+- "see_it" is a link that opens the board with that net, pin or part shown. Pass it on.
+- Distances are given in pin spacings, because some boards' files are drawn to a wrong scale. Do not turn x and y into millimetres for the person.
+- "through-hole" pins can be reached from both sides of the board. Ends of small resistors and capacitors are often the easiest places to probe.
+- "doubts" means the board's netlist file and its copper disagree. Tell the person, and have them check with a meter or the schematic. Do not pick one side yourself.
+- Nets follow the copper data. An "unnamed net" is copper without a name, not an unconnected pin; when it holds one pin only, the answer says so.
+- Some boards have no pin numbers. Then give the place, and do not work out a number yourself.
+- Connections through resistors, ferrites or chips are separate nets. Use the part lookup to go on at the other side.
+- The data may be wrong, and the board in front of someone may have been changed. A meter decides.
+
+## Secret boards
+
+A link with "key=..." in it opens a board that is not in the list. Add the same key to every lookup for that board.

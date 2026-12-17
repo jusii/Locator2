@@ -21,6 +21,9 @@ jobs:
       - name: Build for a test run
         run: docker build -t locator2-test .
 
+      - name: Run the tests in it
+        run: docker run --rm -v "$PWD/tests:/app/tests:ro" locator2-test python -m unittest discover -s tests
+
       - name: Check that both sites answer
         run: |
           docker run -d --name l2test -p 8080:8080 -p 8081:8081 locator2-test

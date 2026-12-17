@@ -7,3 +7,4 @@ gerbonara
 shapely
 numpy
 pypdfium2
+mcp>=2.3,<3

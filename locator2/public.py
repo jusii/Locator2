@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import api, store
+from . import api, mcp_server, store
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 
@@ -163,5 +163,6 @@ def schematic_index(slug: str, key: str = ""):
 
 
 app.include_router(api.router(board))
+mcp_server.attach(app, mcp_server.server(board, boards))
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

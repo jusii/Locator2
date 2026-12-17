@@ -22,6 +22,8 @@ Use it to find where to probe or where a signal goes. Look things up here instea
 
 Write net names as they are, percent-encoded where needed (R/W is R%2FW, +5V is %2B5V).
 
+The same lookups are also an MCP server at {site}/mcp (streamable HTTP, no login).
+
 ## Reading the answers
 
 - "place" is in words, such as "bottom row, 5th of 21 from the right". It holds for the view described under "view". People often have the board turned another way: ask how it lies, then add turn=90, 180 or 270 (clockwise) to nets, pins, parts and path. Give them the part, the place and the pin number together.

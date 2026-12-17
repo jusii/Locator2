@@ -334,6 +334,14 @@ disagree, the answer says so under `doubts`.
 The answers never hold more than the viewer shows: a protected board has no paths,
 and a secret board needs its key. Boards added before this need a **Reprocess**.
 
+The same lookups are an MCP server at `/mcp` on the public site, for assistants that
+can connect to one. It needs no login and runs inside the public service. In Claude
+Code, for example:
+
+```sh
+claude mcp add --transport http locator2 https://locator.example.com/mcp
+```
+
 Links into the viewer can also point at a pin (`#pin=U300.4`) and turn the board
 (`?turn=90`).
 
